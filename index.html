@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Wiener Linien Monitor</title>
+<style>
+body { margin:0; background:#111; font-family:Arial,sans-serif; color:white; }
+.container { width:900px; max-width:100%; margin:auto; padding:20px; }
+.topbar { display:flex; justify-content:space-between; margin-bottom:20px; }
+.status, .clock { background:#222; padding:14px 28px; border-radius:12px; font-size:24px; display:flex; align-items:center;}
+.clock { font-size:26px; }
+.title { text-align:center; margin-bottom:15px; }
+.title h2 { font-size:22px; margin-top:5px; }
+.panel { background:#2b2b2b; border-radius:18px; padding:22px; }
+.header-line { font-size:28px; margin-bottom:15px; font-weight:bold; }
+.departure { display:flex; justify-content:space-between; align-items:center; padding:8px 14px; border-bottom:1px solid #444; border-radius:10px; margin-bottom:5px; }
+.line-box { background:#d60000; padding:8px 18px; border-radius:10px; font-weight:bold; font-size:24px; }
+.direction { font-size:18px; color:white; margin-left:10px; margin-right:auto; }
+.time { color:orange; font-size:32px; font-weight:bold; }
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="topbar">
+        <div class="status" id="status">Keine Meldungen</div>
+        <div class="clock" id="clock">--:--</div>
+    </div>
+    <div class="title">
+        <h1>Wiener Linien</h1>
+        <h2>U1 Oberlaa → Leopoldau</h2>
+    </div>
+    <div class="panel">
+        <div class="header-line">Nächste Ankünfte</div>
+        <div class="departure"><div class="line-box">U1</div><div class="direction">Oberlaa → Leopoldau</div><div class="time" id="t1">--</div></div>
+        <div class="departure"><div class="line-box">U1</div><div class="direction">Oberlaa → Leopoldau</div><div class="time" id="t2">--</div></div>
+        <div class="departure"><div class="line-box">U1</div><div class="direction">Oberlaa → Leopoldau</div><div class="time" id="t3">--</div></div>
+        <div class="departure"><div class="line-box">U1</div><div class="direction">Oberlaa → Leopoldau</div><div class="time" id="t4">--</div></div>
+    </div>
+</div>
+
+<script>
+// ===================
+// 1. Uhr
+// ===================
+let lastMinute = "";
+function updateClock() {
+    const now = new Date();
+    const minute = String(now.getMinutes()).padStart(2,"0");
+    const hour = String(now.getHours()).padStart(2,"0");
+    const text = hour + ":" + minute;
+    if(text !== lastMinute){
+        document.getElementById("clock").innerText = text;
+        lastMinute = text;
+    }
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+// ===================
+// 2. Statusmeldungen – alle U-Bahn Linien
+// ===================
+let currentMessages = [];
+let messageIndex = 0;
+
+async function loadMessages(){
+    const stopId = "4134"; // Oberlaa
+    try {
+        const res = await fetch("https://api.allorigins.win/raw?url=" + encodeURIComponent("https://www.wienerlinien.at/ogd_realtime/monitor?rbl=" + stopId));
+        const data = await res.json();
+        const infos = data.data.trafficInfos || [];
+
+        const active = infos.filter(info => {
+            const betrifftUBahn = info.relatedLines?.some(l => /^U[1-6]$/.test(l.name));
+            const istAktiv = info.status === "active" || !info.validTo || new Date(info.validTo) > new Date();
+            return betrifftUBahn && istAktiv;
+        });
+
+        currentMessages = active.map(m => m.title);
+        if(currentMessages.length === 0){
+            document.getElementById("status").innerText = "Keine Meldungen";
+        } else {
+            messageIndex = 0;
+            document.getElementById("status").innerText = currentMessages[messageIndex];
+        }
+
+    } catch(e){
+        console.log("Fehler Meldungen:", e);
+    }
+}
+loadMessages();
+setInterval(loadMessages, 5000);
+
+setInterval(()=>{
+    if(currentMessages.length > 1){
+        messageIndex = (messageIndex +1) % currentMessages.length;
+        document.getElementById("status").innerText = currentMessages[messageIndex];
+    }
+}, 10000);
+
+// ===================
+// 3. U1 Abfahrten – fast live
+// ===================
+let lastTimes = ["","","",""];
+async function updateTimes() {
+    const stopId = "4134"; 
+    try {
+        const res = await fetch("https://api.allorigins.win/raw?url=" + encodeURIComponent("https://www.wienerlinien.at/ogd_realtime/monitor?rbl=" + stopId));
+        const data = await res.json();
+        const lines = data.data.monitors[0].lines;
+        const u1 = lines.find(l => l.name === "U1");
+        if(!u1) return;
+        const deps = u1.departures.departure;
+        const now = new Date();
+
+        for(let i=0;i<4;i++){
+            const dep = deps[i];
+            let text = "--";
+            if(dep?.departureTime?.timePlanned){
+                const planned = new Date(dep.departureTime.timePlanned);
+                const diff = Math.round((planned - now)/60000);
+
+                if(diff > 0){
+                    text = diff + " Min";
+                } else if(diff === 0){
+                    text = "—"; // gerade angekommen
+                } else {
+                    text = "--"; // abgefahren
+                }
+            }
+            if(text !== lastTimes[i]){
+                document.getElementById("t"+(i+1)).innerText = text;
+                lastTimes[i] = text;
+            }
+        }
+    } catch(e){
+        console.log("Fehler Abfahrten:", e);
+    }
+}
+updateTimes();
+setInterval(updateTimes, 800);
+</script>
+
+</body>
+</html>
